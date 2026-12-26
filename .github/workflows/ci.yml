@@ -7,6 +7,28 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+
+    # A throwaway database, created for this run and deleted after it.
+    # These credentials are test-only; never put real ones here.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: pricelens_ci
+        ports:
+          - 5432:5432
+        # Wait until Postgres accepts connections before running the steps.
+        options: >-
+          --health-cmd "pg_isready -U ci_user -d pricelens_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://ci_user:ci_password@localhost:5432/pricelens_ci
+
     steps:
       - uses: actions/checkout@v5
 
@@ -21,4 +43,14 @@ jobs:
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm build
+
+      # Build the schema from zero, undo all of it, then build it again.
+      # This proves every migration's up and down sections work.
+      - name: Migrate up
+        run: pnpm --filter api migrate:ci up
+      - name: Migrate down
+        run: pnpm --filter api migrate:ci down 999
+      - name: Migrate up again
+        run: pnpm --filter api migrate:ci up
+
       - run: pnpm test
